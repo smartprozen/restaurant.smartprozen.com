@@ -16,6 +16,7 @@ export const DEFAULT_SETTINGS: Record<string, string> = {
   is_open: '1',
   online_ordering: '1',
   announcement: 'Free delivery on orders over \u09f31,500',
+  storefront_mode: 'transactional',
   facebook: 'https://facebook.com/',
   instagram: 'https://instagram.com/',
 };

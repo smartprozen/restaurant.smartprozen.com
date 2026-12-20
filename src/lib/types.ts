@@ -2,7 +2,106 @@ export type Admin = {
   id: number;
   email: string;
   name: string;
+  tenantId: number;
+  role: string;
+  isSuperadmin: boolean;
   createdAt: string;
+};
+
+export type TenantInfo = {
+  id: number;
+  slug: string;
+  name: string;
+  customDomain: string;
+  planId: number;
+  planCode: string;
+  planName: string;
+  features: string[];
+  status: string;
+  billingCycle: string;
+  trialEndsAt: string;
+  graceEndsAt: string;
+};
+
+export type Branch = {
+  id: number;
+  tenantId: number;
+  name: string;
+  code: string;
+  address: string;
+  phone: string;
+  isDefault: boolean;
+  active: boolean;
+};
+
+export type DiningTable = {
+  id: number;
+  name: string;
+  zone: string;
+  seats: number;
+  status: string;
+  qrToken: string;
+};
+
+export type Reservation = {
+  id: number;
+  customerName: string;
+  customerPhone: string;
+  partySize: number;
+  reservedAt: string;
+  tableId: number;
+  status: string;
+  deposit: number;
+  note: string;
+};
+
+export type Employee = {
+  id: number;
+  name: string;
+  phone: string;
+  role: string;
+  salary: number;
+  shift: string;
+  active: boolean;
+};
+
+export type PayrollItem = {
+  id: number;
+  employeeId: number;
+  employeeName: string;
+  period: string;
+  basic: number;
+  tips: number;
+  advances: number;
+  deductions: number;
+  net: number;
+  status: string;
+};
+
+export type LedgerAccount = {
+  id: number;
+  code: string;
+  name: string;
+  type: string;
+};
+
+export type JournalEntry = {
+  id: number;
+  entryNo: string;
+  entryDate: string;
+  memo: string;
+  source: string;
+  sourceId: string;
+  idempotencyKey: string;
+  createdAt: string;
+  lines: Array<{
+    id: number;
+    accountId: number;
+    accountCode: string;
+    accountName: string;
+    debit: number;
+    credit: number;
+  }>;
 };
 
 export type Category = {
@@ -59,6 +158,8 @@ export type Order = {
   deliveryFee: number;
   total: number;
   status: OrderStatus;
+  channel: string;
+  paymentStatus: string;
   createdAt: string;
   updatedAt: string;
 };

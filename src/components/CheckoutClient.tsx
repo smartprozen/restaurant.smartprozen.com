@@ -13,12 +13,16 @@ type CheckoutSettings = {
   minOrder: number;
   onlineOrdering: boolean;
   phone: string;
+  showcase?: boolean;
 };
 
 export function CheckoutClient({ settings }: { settings: CheckoutSettings }) {
   const cart = useCart();
   const router = useRouter();
-  const [orderType, setOrderType] = useState<'delivery' | 'pickup' | 'dine_in'>('delivery');
+  const [tableToken] = useState(() =>
+    typeof window !== 'undefined' ? new URLSearchParams(window.location.search).get('table') || '' : ''
+  );
+  const [orderType, setOrderType] = useState<'delivery' | 'pickup' | 'dine_in'>(tableToken ? 'dine_in' : 'delivery');
   const [payment, setPayment] = useState('cash');
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState('');
@@ -53,6 +57,7 @@ export function CheckoutClient({ settings }: { settings: CheckoutSettings }) {
           orderType,
           address: String(form.get('address') || ''),
           tableNumber: String(form.get('tableNumber') || ''),
+          tableToken,
           note: String(form.get('note') || ''),
           paymentMethod: payment,
           paymentRef: String(form.get('paymentRef') || ''),

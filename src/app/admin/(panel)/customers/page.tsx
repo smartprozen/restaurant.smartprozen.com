@@ -1,13 +1,15 @@
 import type { Metadata } from 'next';
 import { formatDateTime, formatMoney } from '@/lib/format';
 import { getCustomers } from '@/lib/queries';
+import { getAdminScope } from '@/lib/tenant';
 
 export const dynamic = 'force-dynamic';
 
 export const metadata: Metadata = { title: 'Customers' };
 
-export default function AdminCustomersPage() {
-  const customers = getCustomers();
+export default async function AdminCustomersPage() {
+  const scope = await getAdminScope();
+  const customers = getCustomers(scope.tenantId);
   const repeat = customers.filter((customer) => customer.orders > 1).length;
   const totalSpent = customers.reduce((sum, customer) => sum + customer.spent, 0);
 

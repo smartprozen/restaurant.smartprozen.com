@@ -3,6 +3,7 @@ import { CheckCircle2 } from 'lucide-react';
 import { savePurchase } from '@/app/admin/actions';
 import { formatMoney, formatQty, todayIso } from '@/lib/format';
 import { getInventory, getPurchases, getSuppliers } from '@/lib/queries';
+import { getAdminScope } from '@/lib/tenant';
 
 export const dynamic = 'force-dynamic';
 
@@ -14,9 +15,10 @@ export default async function AdminPurchasesPage({
   searchParams: Promise<{ saved?: string; error?: string }>;
 }) {
   const { saved, error } = await searchParams;
-  const purchases = getPurchases();
-  const suppliers = getSuppliers();
-  const inventory = getInventory();
+  const scope = await getAdminScope();
+  const purchases = getPurchases(scope.tenantId, scope.branchId);
+  const suppliers = getSuppliers(scope.tenantId);
+  const inventory = getInventory(scope.tenantId, scope.branchId);
 
   const monthPrefix = todayIso().slice(0, 7);
   const monthTotal = purchases

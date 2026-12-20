@@ -78,13 +78,21 @@ export async function getCurrentAdmin(): Promise<Admin | null> {
   const adminId = readToken(store.get(COOKIE_NAME)?.value);
   if (!adminId) return null;
   const row = db
-    .prepare('SELECT id, email, name, created_at AS createdAt FROM admins WHERE id = ?')
-    .get(adminId) as Admin | undefined;
-  return row ?? null;
+    .prepare('SELECT id, email, name, tenant_id AS tenantId, role, is_superadmin AS isSuperadmin, created_at AS createdAt FROM admins WHERE id = ?')
+    .get(adminId) as (Omit<Admin, 'isSuperadmin'> & { isSuperadmin: number }) | undefined;
+  if (!row) return null;
+  return { ...row, isSuperadmin: Boolean(row.isSuperadmin) };
 }
 
 export async function requireAdmin(): Promise<Admin> {
   const admin = await getCurrentAdmin();
   if (!admin) redirect('/admin/login');
+  return admin;
+}
+
+export async function requireSuperAdmin(): Promise<Admin> {
+  const admin = await getCurrentAdmin();
+  if (!admin) redirect('/admin/login');
+  if (!admin.isSuperadmin) redirect('/admin');
   return admin;
 }

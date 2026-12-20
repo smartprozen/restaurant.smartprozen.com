@@ -3,6 +3,7 @@ import Link from 'next/link';
 import { CheckCircle2, Mail, MapPin, Phone, Truck, UserRound } from 'lucide-react';
 import { deleteSupplier, saveSupplier } from '@/app/admin/actions';
 import { getSuppliers } from '@/lib/queries';
+import { getAdminScope } from '@/lib/tenant';
 
 export const dynamic = 'force-dynamic';
 
@@ -14,7 +15,8 @@ export default async function AdminSuppliersPage({
   searchParams: Promise<{ edit?: string; saved?: string; deleted?: string; error?: string }>;
 }) {
   const { edit, saved, deleted, error } = await searchParams;
-  const suppliers = getSuppliers();
+  const scope = await getAdminScope();
+  const suppliers = getSuppliers(scope.tenantId);
   const editing = edit ? suppliers.find((supplier) => supplier.id === Number(edit)) : undefined;
 
   return (

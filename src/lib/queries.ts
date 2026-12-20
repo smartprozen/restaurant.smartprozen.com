@@ -1,15 +1,23 @@
 import { db } from './db';
 import { DEFAULT_SETTINGS } from './seed';
 import type {
+  Branch,
   Category,
+  DiningTable,
+  Employee,
   Expense,
   InventoryItem,
   InventoryTransaction,
+  JournalEntry,
+  LedgerAccount,
   MenuItem,
   Order,
   OrderItem,
+  PayrollItem,
   Purchase,
+  Reservation,
   Supplier,
+  TenantInfo,
 } from './types';
 
 function mapCategory(row: Record<string, unknown>): Category {
@@ -60,6 +68,8 @@ function mapOrder(row: Record<string, unknown>): Order {
     deliveryFee: Number(row.delivery_fee),
     total: Number(row.total),
     status: String(row.status) as Order['status'],
+    channel: String(row.channel ?? 'online'),
+    paymentStatus: String(row.payment_status ?? 'unpaid'),
     createdAt: String(row.created_at),
     updatedAt: String(row.updated_at),
   };
@@ -83,15 +93,20 @@ function mapOrderItem(row: Record<string, unknown>): OrderItem {
 /* Settings                                                            */
 /* ------------------------------------------------------------------ */
 
-export function getSettings(): Record<string, string> {
-  const rows = db.prepare('SELECT key, value FROM settings').all() as Array<{ key: string; value: string }>;
+export function getSettings(tenantId = 1): Record<string, string> {
+  const rows = db.prepare('SELECT key, value FROM settings WHERE tenant_id = ?').all(tenantId) as Array<{
+    key: string;
+    value: string;
+  }>;
   const settings: Record<string, string> = { ...DEFAULT_SETTINGS };
   for (const row of rows) settings[row.key] = row.value;
   return settings;
 }
 
-export function getSetting(key: string): string {
-  const row = db.prepare('SELECT value FROM settings WHERE key = ?').get(key) as { value: string } | undefined;
+export function getSetting(key: string, tenantId = 1): string {
+  const row = db.prepare('SELECT value FROM settings WHERE tenant_id = ? AND key = ?').get(tenantId, key) as
+    | { value: string }
+    | undefined;
   return row?.value ?? DEFAULT_SETTINGS[key] ?? '';
 }
 
@@ -99,53 +114,64 @@ export function isOnlineOrderingOn(settings = getSettings()): boolean {
   return settings.online_ordering !== '0' && settings.is_open !== '0';
 }
 
+export function saveSetting(tenantId: number, key: string, value: string): void {
+  db.prepare(
+    'INSERT INTO settings (tenant_id, key, value) VALUES (?, ?, ?) ON CONFLICT(tenant_id, key) DO UPDATE SET value = excluded.value'
+  ).run(tenantId, key, value);
+}
+
 /* ------------------------------------------------------------------ */
 /* Menu                                                                */
 /* ------------------------------------------------------------------ */
 
-export function getCategories(activeOnly = false): Category[] {
-  const where = activeOnly ? 'WHERE active = 1' : '';
-  const rows = db.prepare(`SELECT * FROM categories ${where} ORDER BY sort_order, id`).all() as Record<string, unknown>[];
+export function getCategories(tenantId: number, activeOnly = false): Category[] {
+  const where = activeOnly ? 'AND active = 1' : '';
+  const rows = db
+    .prepare(`SELECT * FROM categories WHERE tenant_id = ? ${where} ORDER BY sort_order, id`)
+    .all(tenantId) as Record<string, unknown>[];
   return rows.map(mapCategory);
 }
 
-export function getMenuItems(options: { activeOnly?: boolean; limit?: number } = {}): MenuItem[] {
-  const where = options.activeOnly ? 'WHERE m.available = 1 AND c.active = 1' : '';
+export function getMenuItems(
+  tenantId: number,
+  options: { activeOnly?: boolean; limit?: number } = {}
+): MenuItem[] {
+  const where = options.activeOnly ? 'AND m.available = 1 AND c.active = 1' : '';
   const limit = options.limit ? `LIMIT ${Math.max(1, Math.trunc(options.limit))}` : '';
   const rows = db
     .prepare(
       `SELECT m.*, c.name AS category_name, c.slug AS category_slug
        FROM menu_items m
-       JOIN categories c ON c.id = m.category_id
-       ${where}
+       JOIN categories c ON c.id = m.category_id AND c.tenant_id = m.tenant_id
+       WHERE m.tenant_id = ? ${where}
        ORDER BY c.sort_order, m.sort_order, m.id ${limit}`
     )
-    .all() as Record<string, unknown>[];
+    .all(tenantId) as Record<string, unknown>[];
   return rows.map(mapMenuItem);
 }
 
-export function getFeaturedItems(limit = 6): MenuItem[] {
+export function getFeaturedItems(tenantId: number, limit = 6): MenuItem[] {
   const rows = db
     .prepare(
       `SELECT m.*, c.name AS category_name, c.slug AS category_slug
        FROM menu_items m
-       JOIN categories c ON c.id = m.category_id
-       WHERE m.featured = 1 AND m.available = 1 AND c.active = 1
+       JOIN categories c ON c.id = m.category_id AND c.tenant_id = m.tenant_id
+       WHERE m.tenant_id = ? AND m.featured = 1 AND m.available = 1 AND c.active = 1
        ORDER BY c.sort_order, m.sort_order
        LIMIT ?`
     )
-    .all(limit) as Record<string, unknown>[];
+    .all(tenantId, limit) as Record<string, unknown>[];
   return rows.map(mapMenuItem);
 }
 
-export function getMenuItemById(id: number): MenuItem | null {
+export function getMenuItemById(tenantId: number, id: number): MenuItem | null {
   const row = db
     .prepare(
       `SELECT m.*, c.name AS category_name, c.slug AS category_slug
-       FROM menu_items m JOIN categories c ON c.id = m.category_id
-       WHERE m.id = ?`
+       FROM menu_items m JOIN categories c ON c.id = m.category_id AND c.tenant_id = m.tenant_id
+       WHERE m.tenant_id = ? AND m.id = ?`
     )
-    .get(id) as Record<string, unknown> | undefined;
+    .get(tenantId, id) as Record<string, unknown> | undefined;
   return row ? mapMenuItem(row) : null;
 }
 
@@ -153,64 +179,84 @@ export function getMenuItemById(id: number): MenuItem | null {
 /* Orders                                                              */
 /* ------------------------------------------------------------------ */
 
-export function getOrderByNumber(orderNumber: string): Order | null {
-  const row = db.prepare('SELECT * FROM orders WHERE order_number = ?').get(orderNumber.trim().toUpperCase()) as
+export function getOrderByNumber(tenantId: number, orderNumber: string): Order | null {
+  const row = db
+    .prepare('SELECT * FROM orders WHERE tenant_id = ? AND order_number = ?')
+    .get(tenantId, orderNumber.trim().toUpperCase()) as Record<string, unknown> | undefined;
+  return row ? mapOrder(row) : null;
+}
+
+export function getOrderById(tenantId: number, id: number): Order | null {
+  const row = db.prepare('SELECT * FROM orders WHERE tenant_id = ? AND id = ?').get(tenantId, id) as
     | Record<string, unknown>
     | undefined;
   return row ? mapOrder(row) : null;
 }
 
-export function getOrderById(id: number): Order | null {
-  const row = db.prepare('SELECT * FROM orders WHERE id = ?').get(id) as Record<string, unknown> | undefined;
-  return row ? mapOrder(row) : null;
-}
-
-export function getOrderItems(orderId: number): OrderItem[] {
-  const rows = db.prepare('SELECT * FROM order_items WHERE order_id = ? ORDER BY id').all(orderId) as Record<string, unknown>[];
+export function getOrderItems(tenantId: number, orderId: number): OrderItem[] {
+  const rows = db
+    .prepare('SELECT * FROM order_items WHERE tenant_id = ? AND order_id = ? ORDER BY id')
+    .all(tenantId, orderId) as Record<string, unknown>[];
   return rows.map(mapOrderItem);
 }
 
-export function getOrders(options: { status?: string; limit?: number; search?: string } = {}): Order[] {
-  const clauses: string[] = [];
-  const params: unknown[] = [];
+export function getOrders(
+  tenantId: number,
+  options: { status?: string; limit?: number; search?: string; branchId?: number; channel?: string } = {}
+): Order[] {
+  const clauses: string[] = ['tenant_id = ?'];
+  const params: unknown[] = [tenantId];
+  if (options.branchId) {
+    clauses.push('branch_id = ?');
+    params.push(options.branchId);
+  }
   if (options.status && options.status !== 'all') {
     clauses.push('status = ?');
     params.push(options.status);
+  }
+  if (options.channel && options.channel !== 'all') {
+    clauses.push('channel = ?');
+    params.push(options.channel);
   }
   if (options.search) {
     clauses.push('(order_number LIKE ? OR customer_name LIKE ? OR customer_phone LIKE ?)');
     const term = `%${options.search}%`;
     params.push(term, term, term);
   }
-  const where = clauses.length ? `WHERE ${clauses.join(' AND ')}` : '';
+  const where = `WHERE ${clauses.join(' AND ')}`;
   const limit = options.limit ? `LIMIT ${Math.max(1, Math.trunc(options.limit))}` : '';
-  const rows = db.prepare(`SELECT * FROM orders ${where} ORDER BY datetime(created_at) DESC, id DESC ${limit}`).all(...params) as Record<string, unknown>[];
-  return rows.map(mapOrder);
-}
-
-export function getRecentOrders(limit = 6): Order[] {
   const rows = db
-    .prepare('SELECT * FROM orders ORDER BY datetime(created_at) DESC, id DESC LIMIT ?')
-    .all(limit) as Record<string, unknown>[];
+    .prepare(`SELECT * FROM orders ${where} ORDER BY datetime(created_at) DESC, id DESC ${limit}`)
+    .all(...params) as Record<string, unknown>[];
   return rows.map(mapOrder);
 }
 
-export function getActiveOrders(limit = 5): Order[] {
+export function getRecentOrders(tenantId: number, branchId: number, limit = 6): Order[] {
+  const rows = db
+    .prepare(
+      'SELECT * FROM orders WHERE tenant_id = ? AND branch_id = ? ORDER BY datetime(created_at) DESC, id DESC LIMIT ?'
+    )
+    .all(tenantId, branchId, limit) as Record<string, unknown>[];
+  return rows.map(mapOrder);
+}
+
+export function getActiveOrders(tenantId: number, branchId: number, limit = 5): Order[] {
   const rows = db
     .prepare(
       `SELECT * FROM orders
-       WHERE status IN ('pending', 'confirmed', 'preparing', 'ready', 'out_for_delivery')
+       WHERE tenant_id = ? AND branch_id = ? AND status IN ('pending', 'confirmed', 'preparing', 'ready', 'out_for_delivery')
        ORDER BY datetime(created_at) DESC, id DESC LIMIT ?`
     )
-    .all(limit) as Record<string, unknown>[];
+    .all(tenantId, branchId, limit) as Record<string, unknown>[];
   return rows.map(mapOrder);
 }
 
-export function getOrderCountsByStatus(): Record<string, number> {
-  const rows = db.prepare('SELECT status, COUNT(*) AS count FROM orders GROUP BY status').all() as Array<{
-    status: string;
-    count: number;
-  }>;
+export function getOrderCountsByStatus(tenantId: number, branchId?: number): Record<string, number> {
+  const rows = (
+    branchId
+      ? db.prepare('SELECT status, COUNT(*) AS count FROM orders WHERE tenant_id = ? AND branch_id = ? GROUP BY status').all(tenantId, branchId)
+      : db.prepare('SELECT status, COUNT(*) AS count FROM orders WHERE tenant_id = ? GROUP BY status').all(tenantId)
+  ) as Array<{ status: string; count: number }>;
   const counts: Record<string, number> = {};
   for (const row of rows) counts[row.status] = Number(row.count);
   return counts;
@@ -230,7 +276,6 @@ function daysAgoIso(days: number): string {
   return date.toISOString();
 }
 
-// Calendar date (YYYY-MM-DD) in the server's local timezone.
 function localIsoDate(date: Date): string {
   const year = date.getFullYear();
   const month = String(date.getMonth() + 1).padStart(2, '0');
@@ -238,38 +283,45 @@ function localIsoDate(date: Date): string {
   return `${year}-${month}-${day}`;
 }
 
-export function getDashboardStats() {
+export function getDashboardStats(tenantId: number, branchId: number) {
   const { start, end } = getTodayRange();
   const today = db
     .prepare(
       `SELECT COUNT(*) AS orders, COALESCE(SUM(total), 0) AS revenue
-       FROM orders WHERE created_at >= ? AND created_at < ? AND status != 'cancelled'`
+       FROM orders WHERE tenant_id = ? AND branch_id = ? AND created_at >= ? AND created_at < ? AND status != 'cancelled'`
     )
-    .get(start, end) as { orders: number; revenue: number };
+    .get(tenantId, branchId, start, end) as { orders: number; revenue: number };
 
   const weekStart = daysAgoIso(6);
   const week = db
     .prepare(
       `SELECT COUNT(*) AS orders, COALESCE(SUM(total), 0) AS revenue
-       FROM orders WHERE created_at >= ? AND status != 'cancelled'`
+       FROM orders WHERE tenant_id = ? AND branch_id = ? AND created_at >= ? AND status != 'cancelled'`
     )
-    .get(weekStart) as { orders: number; revenue: number };
+    .get(tenantId, branchId, weekStart) as { orders: number; revenue: number };
 
   const active = db
     .prepare(
-      `SELECT COUNT(*) AS count FROM orders WHERE status IN ('pending', 'confirmed', 'preparing', 'ready', 'out_for_delivery')`
+      `SELECT COUNT(*) AS count FROM orders WHERE tenant_id = ? AND branch_id = ?
+       AND status IN ('pending', 'confirmed', 'preparing', 'ready', 'out_for_delivery')`
     )
-    .get() as { count: number };
+    .get(tenantId, branchId) as { count: number };
 
-  const pending = db.prepare(`SELECT COUNT(*) AS count FROM orders WHERE status = 'pending'`).get() as { count: number };
+  const pending = db
+    .prepare(`SELECT COUNT(*) AS count FROM orders WHERE tenant_id = ? AND branch_id = ? AND status = 'pending'`)
+    .get(tenantId, branchId) as { count: number };
 
-  const customers = db.prepare('SELECT COUNT(DISTINCT customer_phone) AS count FROM orders').get() as { count: number };
+  const customers = db
+    .prepare('SELECT COUNT(DISTINCT customer_phone) AS count FROM orders WHERE tenant_id = ?')
+    .get(tenantId) as { count: number };
 
-  const menuCount = db.prepare('SELECT COUNT(*) AS count FROM menu_items').get() as { count: number };
+  const menuCount = db.prepare('SELECT COUNT(*) AS count FROM menu_items WHERE tenant_id = ?').get(tenantId) as {
+    count: number;
+  };
 
   const lowStock = db
-    .prepare('SELECT COUNT(*) AS count FROM inventory_items WHERE stock_qty <= reorder_level')
-    .get() as { count: number };
+    .prepare('SELECT COUNT(*) AS count FROM inventory_items WHERE tenant_id = ? AND branch_id = ? AND stock_qty <= reorder_level')
+    .get(tenantId, branchId) as { count: number };
 
   return {
     todayOrders: Number(today.orders),
@@ -284,31 +336,35 @@ export function getDashboardStats() {
   };
 }
 
-export function getTopItems(days = 7, limit = 5) {
+export function getTopItems(tenantId: number, branchId: number, days = 7, limit = 5) {
   const rows = db
     .prepare(
       `SELECT oi.name, oi.image, SUM(oi.quantity) AS qty, SUM(oi.line_total) AS revenue
        FROM order_items oi
-       JOIN orders o ON o.id = oi.order_id
-       WHERE o.status != 'cancelled' AND o.created_at >= ?
+       JOIN orders o ON o.id = oi.order_id AND o.tenant_id = oi.tenant_id
+       WHERE o.tenant_id = ? AND o.branch_id = ? AND o.status != 'cancelled' AND o.created_at >= ?
        GROUP BY oi.name, oi.image
        ORDER BY qty DESC, revenue DESC
        LIMIT ?`
     )
-    .all(daysAgoIso(days), limit) as Array<{ name: string; image: string; qty: number; revenue: number }>;
+    .all(tenantId, branchId, daysAgoIso(days), limit) as Array<{
+    name: string;
+    image: string;
+    qty: number;
+    revenue: number;
+  }>;
   return rows.map((row) => ({ name: row.name, image: row.image, qty: Number(row.qty), revenue: Number(row.revenue) }));
 }
 
-export function getSalesByDay(days = 14) {
+export function getSalesByDay(tenantId: number, branchId: number, days = 14) {
   const cutoff = daysAgoIso(days - 1);
   const rows = db
     .prepare(
       `SELECT created_at, total FROM orders
-       WHERE created_at >= ? AND status != 'cancelled'`
+       WHERE tenant_id = ? AND branch_id = ? AND created_at >= ? AND status != 'cancelled'`
     )
-    .all(cutoff) as Array<{ created_at: string; total: number }>;
+    .all(tenantId, branchId, cutoff) as Array<{ created_at: string; total: number }>;
 
-  // Group by local calendar day so the chart labels match the server's day boundaries.
   const map = new Map<string, { orders: number; revenue: number }>();
   for (const row of rows) {
     const date = new Date(row.created_at);
@@ -337,7 +393,7 @@ export function getSalesByDay(days = 14) {
   return out;
 }
 
-export function getPeriodTotals(days: number) {
+export function getPeriodTotals(tenantId: number, branchId: number, days: number) {
   const start = new Date();
   start.setHours(0, 0, 0, 0);
   start.setDate(start.getDate() - (days <= 1 ? 0 : days - 1));
@@ -346,25 +402,25 @@ export function getPeriodTotals(days: number) {
   const sales = db
     .prepare(
       `SELECT COUNT(*) AS orders, COALESCE(SUM(total), 0) AS revenue
-       FROM orders WHERE created_at >= ? AND status != 'cancelled'`
+       FROM orders WHERE tenant_id = ? AND branch_id = ? AND created_at >= ? AND status != 'cancelled'`
     )
-    .get(cutoff) as { orders: number; revenue: number };
+    .get(tenantId, branchId, cutoff) as { orders: number; revenue: number };
 
   const cost = db
     .prepare(
       `SELECT COALESCE(SUM(oi.cost_price * oi.quantity), 0) AS cost
-       FROM order_items oi JOIN orders o ON o.id = oi.order_id
-       WHERE o.created_at >= ? AND o.status != 'cancelled'`
+       FROM order_items oi JOIN orders o ON o.id = oi.order_id AND o.tenant_id = oi.tenant_id
+       WHERE o.tenant_id = ? AND o.branch_id = ? AND o.created_at >= ? AND o.status != 'cancelled'`
     )
-    .get(cutoff) as { cost: number };
+    .get(tenantId, branchId, cutoff) as { cost: number };
 
   const expenses = db
-    .prepare('SELECT COALESCE(SUM(amount), 0) AS amount FROM expenses WHERE expense_date >= ?')
-    .get(cutoffDate) as { amount: number };
+    .prepare('SELECT COALESCE(SUM(amount), 0) AS amount FROM expenses WHERE tenant_id = ? AND branch_id = ? AND expense_date >= ?')
+    .get(tenantId, branchId, cutoffDate) as { amount: number };
 
   const purchases = db
-    .prepare('SELECT COALESCE(SUM(total), 0) AS amount FROM purchases WHERE purchase_date >= ?')
-    .get(cutoffDate) as { amount: number };
+    .prepare('SELECT COALESCE(SUM(total), 0) AS amount FROM purchases WHERE tenant_id = ? AND branch_id = ? AND purchase_date >= ?')
+    .get(tenantId, branchId, cutoffDate) as { amount: number };
 
   const revenue = Number(sales.revenue);
   const foodCost = Number(cost.cost);
@@ -382,14 +438,14 @@ export function getPeriodTotals(days: number) {
   };
 }
 
-export function getCustomers() {
+export function getCustomers(tenantId: number) {
   const rows = db
     .prepare(
       `SELECT customer_phone AS phone, customer_name AS name, total, status, created_at AS createdAt
-       FROM orders
+       FROM orders WHERE tenant_id = ?
        ORDER BY datetime(created_at) DESC, id DESC`
     )
-    .all() as Array<{ phone: string; name: string; total: number; status: string; createdAt: string }>;
+    .all(tenantId) as Array<{ phone: string; name: string; total: number; status: string; createdAt: string }>;
 
   // Group by the last 10 digits so "+880 1711 000009" and "01711000009" count as one customer.
   const groups = new Map<string, { name: string; phone: string; orders: number; spent: number; lastOrder: string }>();
@@ -410,15 +466,21 @@ export function getCustomers() {
     existing.orders += 1;
     if (row.status !== 'cancelled') existing.spent += Number(row.total);
   }
-  return [...groups.values()];
+  return [...groups.values()].map((customer) => ({
+    ...customer,
+    ltv: customer.spent,
+    tier: customer.spent >= 10000 ? 'Gold' : customer.spent >= 3000 ? 'Silver' : 'Regular',
+  }));
 }
 
 /* ------------------------------------------------------------------ */
 /* Inventory, suppliers, purchases, expenses                           */
 /* ------------------------------------------------------------------ */
 
-export function getInventory(): InventoryItem[] {
-  const rows = db.prepare('SELECT * FROM inventory_items ORDER BY name').all() as Record<string, unknown>[];
+export function getInventory(tenantId: number, branchId: number): InventoryItem[] {
+  const rows = db
+    .prepare('SELECT * FROM inventory_items WHERE tenant_id = ? AND branch_id = ? ORDER BY name')
+    .all(tenantId, branchId) as Record<string, unknown>[];
   return rows.map((row) => ({
     id: Number(row.id),
     name: String(row.name),
@@ -430,14 +492,15 @@ export function getInventory(): InventoryItem[] {
   }));
 }
 
-export function getInventoryTransactions(limit = 20): InventoryTransaction[] {
+export function getInventoryTransactions(tenantId: number, branchId: number, limit = 20): InventoryTransaction[] {
   const rows = db
     .prepare(
       `SELECT t.*, i.name AS item_name FROM inventory_transactions t
-       LEFT JOIN inventory_items i ON i.id = t.item_id
+       LEFT JOIN inventory_items i ON i.id = t.item_id AND i.tenant_id = t.tenant_id
+       WHERE t.tenant_id = ? AND t.branch_id = ?
        ORDER BY datetime(t.created_at) DESC, t.id DESC LIMIT ?`
     )
-    .all(limit) as Record<string, unknown>[];
+    .all(tenantId, branchId, limit) as Record<string, unknown>[];
   return rows.map((row) => ({
     id: Number(row.id),
     itemId: Number(row.item_id),
@@ -449,8 +512,11 @@ export function getInventoryTransactions(limit = 20): InventoryTransaction[] {
   }));
 }
 
-export function getSuppliers(): Supplier[] {
-  const rows = db.prepare('SELECT * FROM suppliers ORDER BY name').all() as Record<string, unknown>[];
+export function getSuppliers(tenantId: number): Supplier[] {
+  const rows = db.prepare('SELECT * FROM suppliers WHERE tenant_id = ? ORDER BY name').all(tenantId) as Record<
+    string,
+    unknown
+  >[];
   return rows.map((row) => ({
     id: Number(row.id),
     name: String(row.name),
@@ -463,16 +529,17 @@ export function getSuppliers(): Supplier[] {
   }));
 }
 
-export function getPurchases(limit = 100): Purchase[] {
+export function getPurchases(tenantId: number, branchId: number, limit = 100): Purchase[] {
   const rows = db
     .prepare(
       `SELECT p.*, s.name AS supplier_name, i.name AS item_name
        FROM purchases p
-       LEFT JOIN suppliers s ON s.id = p.supplier_id
-       LEFT JOIN inventory_items i ON i.id = p.inventory_item_id
+       LEFT JOIN suppliers s ON s.id = p.supplier_id AND s.tenant_id = p.tenant_id
+       LEFT JOIN inventory_items i ON i.id = p.inventory_item_id AND i.tenant_id = p.tenant_id
+       WHERE p.tenant_id = ? AND p.branch_id = ?
        ORDER BY date(p.purchase_date) DESC, p.id DESC LIMIT ?`
     )
-    .all(limit) as Record<string, unknown>[];
+    .all(tenantId, branchId, limit) as Record<string, unknown>[];
   return rows.map((row) => ({
     id: Number(row.id),
     supplierId: Number(row.supplier_id),
@@ -489,10 +556,12 @@ export function getPurchases(limit = 100): Purchase[] {
   }));
 }
 
-export function getExpenses(limit = 100): Expense[] {
+export function getExpenses(tenantId: number, branchId: number, limit = 100): Expense[] {
   const rows = db
-    .prepare('SELECT * FROM expenses ORDER BY date(expense_date) DESC, id DESC LIMIT ?')
-    .all(limit) as Record<string, unknown>[];
+    .prepare(
+      'SELECT * FROM expenses WHERE tenant_id = ? AND branch_id = ? ORDER BY date(expense_date) DESC, id DESC LIMIT ?'
+    )
+    .all(tenantId, branchId, limit) as Record<string, unknown>[];
   return rows.map((row) => ({
     id: Number(row.id),
     category: String(row.category),
@@ -501,4 +570,268 @@ export function getExpenses(limit = 100): Expense[] {
     expenseDate: String(row.expense_date),
     createdAt: String(row.created_at),
   }));
+}
+
+/* ------------------------------------------------------------------ */
+/* Branches, tables, reservations, staff, finance                      */
+/* ------------------------------------------------------------------ */
+
+export function getBranches(tenantId: number): Branch[] {
+  const rows = db.prepare('SELECT * FROM branches WHERE tenant_id = ? ORDER BY is_default DESC, id').all(tenantId) as Record<
+    string,
+    unknown
+  >[];
+  return rows.map((row) => ({
+    id: Number(row.id),
+    tenantId: Number(row.tenant_id),
+    name: String(row.name),
+    code: String(row.code),
+    address: String(row.address),
+    phone: String(row.phone),
+    isDefault: Boolean(row.is_default),
+    active: Boolean(row.active),
+  }));
+}
+
+export function getTables(tenantId: number, branchId: number): DiningTable[] {
+  const rows = db
+    .prepare('SELECT * FROM dining_tables WHERE tenant_id = ? AND branch_id = ? ORDER BY zone, name')
+    .all(tenantId, branchId) as Record<string, unknown>[];
+  return rows.map((row) => ({
+    id: Number(row.id),
+    name: String(row.name),
+    zone: String(row.zone),
+    seats: Number(row.seats),
+    status: String(row.status),
+    qrToken: String(row.qr_token),
+  }));
+}
+
+export function getReservations(tenantId: number, branchId: number): Reservation[] {
+  const rows = db
+    .prepare(
+      'SELECT * FROM reservations WHERE tenant_id = ? AND branch_id = ? ORDER BY datetime(reserved_at) DESC LIMIT 200'
+    )
+    .all(tenantId, branchId) as Record<string, unknown>[];
+  return rows.map((row) => ({
+    id: Number(row.id),
+    customerName: String(row.customer_name),
+    customerPhone: String(row.customer_phone),
+    partySize: Number(row.party_size),
+    reservedAt: String(row.reserved_at),
+    tableId: Number(row.table_id),
+    status: String(row.status),
+    deposit: Number(row.deposit),
+    note: String(row.note),
+  }));
+}
+
+export function getEmployees(tenantId: number, branchId: number): Employee[] {
+  const rows = db
+    .prepare('SELECT * FROM employees WHERE tenant_id = ? AND branch_id = ? ORDER BY name')
+    .all(tenantId, branchId) as Record<string, unknown>[];
+  return rows.map((row) => ({
+    id: Number(row.id),
+    name: String(row.name),
+    phone: String(row.phone),
+    role: String(row.role),
+    salary: Number(row.salary),
+    shift: String(row.shift),
+    active: Boolean(row.active),
+  }));
+}
+
+export function getPayroll(tenantId: number, branchId: number): PayrollItem[] {
+  const rows = db
+    .prepare(
+      `SELECT p.*, e.name AS employee_name FROM payroll_items p
+       LEFT JOIN employees e ON e.id = p.employee_id AND e.tenant_id = p.tenant_id
+       WHERE p.tenant_id = ? AND p.branch_id = ? ORDER BY p.period DESC, p.id DESC LIMIT 200`
+    )
+    .all(tenantId, branchId) as Record<string, unknown>[];
+  return rows.map((row) => ({
+    id: Number(row.id),
+    employeeId: Number(row.employee_id),
+    employeeName: String(row.employee_name ?? 'Deleted staff'),
+    period: String(row.period),
+    basic: Number(row.basic),
+    tips: Number(row.tips),
+    advances: Number(row.advances),
+    deductions: Number(row.deductions),
+    net: Number(row.net),
+    status: String(row.status),
+  }));
+}
+
+export function getLedgerAccounts(tenantId: number): LedgerAccount[] {
+  const rows = db
+    .prepare('SELECT * FROM ledger_accounts WHERE tenant_id = ? ORDER BY code')
+    .all(tenantId) as Record<string, unknown>[];
+  return rows.map((row) => ({
+    id: Number(row.id),
+    code: String(row.code),
+    name: String(row.name),
+    type: String(row.type),
+  }));
+}
+
+export function getJournalEntries(tenantId: number, branchId: number, limit = 100): JournalEntry[] {
+  const entries = db
+    .prepare(
+      `SELECT * FROM journal_entries WHERE tenant_id = ? AND branch_id = ?
+       ORDER BY date(entry_date) DESC, id DESC LIMIT ?`
+    )
+    .all(tenantId, branchId, limit) as Record<string, unknown>[];
+  const lineStmt = db.prepare(
+    `SELECT l.*, a.code AS account_code, a.name AS account_name FROM journal_lines l
+     JOIN ledger_accounts a ON a.id = l.account_id AND a.tenant_id = ?
+     WHERE l.journal_id = ? ORDER BY l.id`
+  );
+  return entries.map((row) => {
+    const lines = lineStmt.all(tenantId, Number(row.id)) as Record<string, unknown>[];
+    return {
+      id: Number(row.id),
+      entryNo: String(row.entry_no),
+      entryDate: String(row.entry_date),
+      memo: String(row.memo),
+      source: String(row.source),
+      sourceId: String(row.source_id),
+      idempotencyKey: String(row.idempotency_key),
+      createdAt: String(row.created_at),
+      lines: lines.map((line) => ({
+        id: Number(line.id),
+        accountId: Number(line.account_id),
+        accountCode: String(line.account_code),
+        accountName: String(line.account_name),
+        debit: Number(line.debit),
+        credit: Number(line.credit),
+      })),
+    };
+  });
+}
+
+export function getLedgerTrialBalance(tenantId: number) {
+  const rows = db
+    .prepare(
+      `SELECT a.code, a.name, a.type,
+              COALESCE(SUM(l.debit), 0) AS debit, COALESCE(SUM(l.credit), 0) AS credit
+       FROM ledger_accounts a
+       LEFT JOIN journal_lines l ON l.account_id = a.id
+       LEFT JOIN journal_entries j ON j.id = l.journal_id AND j.tenant_id = a.tenant_id
+       WHERE a.tenant_id = ?
+       GROUP BY a.id ORDER BY a.code`
+    )
+    .all(tenantId) as Array<{ code: string; name: string; type: string; debit: number; credit: number }>;
+  return rows.map((row) => ({
+    code: row.code,
+    name: row.name,
+    type: row.type,
+    debit: Number(row.debit),
+    credit: Number(row.credit),
+    balance: Number(row.debit) - Number(row.credit),
+  }));
+}
+
+/* ------------------------------------------------------------------ */
+/* Platform (super-admin)                                              */
+/* ------------------------------------------------------------------ */
+
+export type PlatformTenant = TenantInfo & { createdAt: string; orders: number; revenue: number; admins: number };
+
+export function getPlatformTenants(): PlatformTenant[] {
+  const rows = db
+    .prepare(
+      `SELECT t.*, p.code AS plan_code, p.name AS plan_name, p.features AS features,
+              (SELECT COUNT(*) FROM orders o WHERE o.tenant_id = t.id) AS orders,
+              (SELECT COALESCE(SUM(o.total), 0) FROM orders o WHERE o.tenant_id = t.id AND o.status != 'cancelled') AS revenue,
+              (SELECT COUNT(*) FROM admins a WHERE a.tenant_id = t.id) AS admins
+       FROM tenants t JOIN plans p ON p.id = t.plan_id ORDER BY t.id`
+    )
+    .all() as Array<Record<string, unknown>>;
+  return rows.map((row) => {
+    let features: string[] = [];
+    try {
+      const parsed = JSON.parse(String(row.features || '[]')) as unknown;
+      if (Array.isArray(parsed)) features = parsed.filter((f): f is string => typeof f === 'string');
+    } catch {
+      features = [];
+    }
+    return {
+      id: Number(row.id),
+      slug: String(row.slug),
+      name: String(row.name),
+      customDomain: String(row.custom_domain),
+      planId: Number(row.plan_id),
+      planCode: String(row.plan_code),
+      planName: String(row.plan_name),
+      features,
+      status: String(row.status),
+      billingCycle: String(row.billing_cycle),
+      trialEndsAt: String(row.trial_ends_at),
+      graceEndsAt: String(row.grace_ends_at),
+      createdAt: String(row.created_at),
+      orders: Number(row.orders),
+      revenue: Number(row.revenue),
+      admins: Number(row.admins),
+    };
+  });
+}
+
+export type PlatformPlan = {
+  id: number;
+  code: string;
+  name: string;
+  priceMonthly: number;
+  features: string[];
+  tenants: number;
+};
+
+export function getPlatformPlans(): PlatformPlan[] {
+  const rows = db
+    .prepare(
+      `SELECT p.*, (SELECT COUNT(*) FROM tenants t WHERE t.plan_id = p.id) AS tenants
+       FROM plans p ORDER BY p.price_monthly`
+    )
+    .all() as Array<Record<string, unknown>>;
+  return rows.map((row) => {
+    let features: string[] = [];
+    try {
+      const parsed = JSON.parse(String(row.features || '[]')) as unknown;
+      if (Array.isArray(parsed)) features = parsed.filter((f): f is string => typeof f === 'string');
+    } catch {
+      features = [];
+    }
+    return {
+      id: Number(row.id),
+      code: String(row.code),
+      name: String(row.name),
+      priceMonthly: Number(row.price_monthly),
+      features,
+      tenants: Number(row.tenants),
+    };
+  });
+}
+
+export function getPlatformUsage() {
+  const tenants = getPlatformTenants();
+  const totals = db
+    .prepare(
+      `SELECT
+        (SELECT COUNT(*) FROM tenants) AS tenants,
+        (SELECT COUNT(*) FROM orders) AS orders,
+        (SELECT COALESCE(SUM(total), 0) FROM orders WHERE status != 'cancelled') AS revenue,
+        (SELECT COUNT(*) FROM menu_items) AS menuItems,
+        (SELECT COUNT(*) FROM admins) AS admins`
+    )
+    .get() as { tenants: number; orders: number; revenue: number; menuItems: number; admins: number };
+  return {
+    totals: {
+      tenants: Number(totals.tenants),
+      orders: Number(totals.orders),
+      revenue: Number(totals.revenue),
+      menuItems: Number(totals.menuItems),
+      admins: Number(totals.admins),
+    },
+    tenants,
+  };
 }

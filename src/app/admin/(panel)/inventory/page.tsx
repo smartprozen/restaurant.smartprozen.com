@@ -4,6 +4,7 @@ import { CheckCircle2, Pencil } from 'lucide-react';
 import { adjustStock, deleteInventoryItem, saveInventoryItem } from '@/app/admin/actions';
 import { formatDateTime, formatMoney, formatQty } from '@/lib/format';
 import { getInventory, getInventoryTransactions } from '@/lib/queries';
+import { getAdminScope } from '@/lib/tenant';
 
 export const dynamic = 'force-dynamic';
 
@@ -23,8 +24,9 @@ export default async function AdminInventoryPage({
   searchParams: Promise<{ edit?: string; saved?: string; deleted?: string; error?: string }>;
 }) {
   const { edit, saved, deleted, error } = await searchParams;
-  const items = getInventory();
-  const transactions = getInventoryTransactions(15);
+  const scope = await getAdminScope();
+  const items = getInventory(scope.tenantId, scope.branchId);
+  const transactions = getInventoryTransactions(scope.tenantId, scope.branchId, 15);
   const editing = edit ? items.find((item) => item.id === Number(edit)) : undefined;
 
   const stockValue = items.reduce((sum, item) => sum + item.stockQty * item.unitCost, 0);

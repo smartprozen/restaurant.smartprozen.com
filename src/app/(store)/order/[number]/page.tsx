@@ -12,6 +12,7 @@ import {
 } from '@/lib/format';
 import { hasOrderAccess } from '@/lib/order-access';
 import { getOrderByNumber, getOrderItems, getSettings } from '@/lib/queries';
+import { getStoreScope } from '@/lib/tenant';
 import type { Order } from '@/lib/types';
 
 export const dynamic = 'force-dynamic';
@@ -49,10 +50,12 @@ export default async function OrderPage({
 }) {
   const { number } = await params;
   const { verify } = await searchParams;
-  const order = getOrderByNumber(decodeURIComponent(number));
+  const scope = await getStoreScope();
+  const tenantId = scope?.tenantId ?? 1;
+  const order = getOrderByNumber(tenantId, decodeURIComponent(number));
   if (!order) notFound();
 
-  const settings = getSettings();
+  const settings = getSettings(tenantId);
   const authorized = await hasOrderAccess(order.id);
 
   if (!authorized) {
@@ -109,7 +112,7 @@ export default async function OrderPage({
     );
   }
 
-  const items = getOrderItems(order.id);
+  const items = getOrderItems(tenantId, order.id);
   const steps = stepsFor(order);
   const currentIndex = steps.findIndex((step) => step.key === order.status);
   const cancelled = order.status === 'cancelled';

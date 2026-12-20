@@ -3,6 +3,7 @@ import Link from 'next/link';
 import { redirect } from 'next/navigation';
 import { AlertCircle, Search } from 'lucide-react';
 import { getOrderByNumber } from '@/lib/queries';
+import { getStoreScope } from '@/lib/tenant';
 
 export const dynamic = 'force-dynamic';
 
@@ -17,7 +18,8 @@ export default async function TrackPage({
 }) {
   const { order } = await searchParams;
   const query = (order || '').trim();
-  const found = query ? getOrderByNumber(query) : null;
+  const scope = await getStoreScope();
+  const found = query ? getOrderByNumber(scope?.tenantId ?? 1, query) : null;
 
   if (found) redirect(`/order/${found.orderNumber}`);
 

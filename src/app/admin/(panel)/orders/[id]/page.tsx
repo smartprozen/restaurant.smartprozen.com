@@ -12,6 +12,7 @@ import {
   statusLabel,
 } from '@/lib/format';
 import { getOrderById, getOrderItems } from '@/lib/queries';
+import { getAdminScope } from '@/lib/tenant';
 
 export const dynamic = 'force-dynamic';
 
@@ -27,10 +28,11 @@ export default async function AdminOrderDetailPage({
   const { id } = await params;
   const { updated } = await searchParams;
   const orderId = Number(id);
-  const order = Number.isInteger(orderId) ? getOrderById(orderId) : null;
+  const scope = await getAdminScope();
+  const order = Number.isInteger(orderId) ? getOrderById(scope.tenantId, orderId) : null;
   if (!order) notFound();
 
-  const items = getOrderItems(order.id);
+  const items = getOrderItems(scope.tenantId, order.id);
 
   return (
     <>

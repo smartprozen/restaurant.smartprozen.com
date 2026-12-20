@@ -4,6 +4,7 @@ import { Search } from 'lucide-react';
 import { formatDateTime, formatMoney, orderTypeLabel, paymentLabel, statusLabel } from '@/lib/format';
 import { ORDER_STATUSES } from '@/lib/format';
 import { getOrderCountsByStatus, getOrders } from '@/lib/queries';
+import { getAdminScope } from '@/lib/tenant';
 
 export const dynamic = 'force-dynamic';
 
@@ -18,8 +19,9 @@ export default async function AdminOrdersPage({
   const activeStatus = status && (ORDER_STATUSES as string[]).includes(status) ? status : 'all';
   const query = (q || '').trim();
 
-  const orders = getOrders({ status: activeStatus, search: query, limit: 300 });
-  const counts = getOrderCountsByStatus();
+  const scope = await getAdminScope();
+  const orders = getOrders(scope.tenantId, { status: activeStatus, search: query, limit: 300, branchId: scope.branchId });
+  const counts = getOrderCountsByStatus(scope.tenantId, scope.branchId);
   const total = Object.values(counts).reduce((sum, count) => sum + count, 0);
 
   const tabs: Array<{ key: string; label: string; count: number }> = [

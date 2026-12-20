@@ -2,6 +2,7 @@ import type { Metadata } from 'next';
 import { CheckCircle2 } from 'lucide-react';
 import { saveSettings } from '@/app/admin/actions';
 import { getSettings } from '@/lib/queries';
+import { getAdminScope } from '@/lib/tenant';
 
 export const dynamic = 'force-dynamic';
 
@@ -13,7 +14,8 @@ export default async function AdminSettingsPage({
   searchParams: Promise<{ saved?: string }>;
 }) {
   const { saved } = await searchParams;
-  const settings = getSettings();
+  const scope = await getAdminScope();
+  const settings = getSettings(scope.tenantId);
 
   return (
     <>
@@ -134,6 +136,13 @@ export default async function AdminSettingsPage({
                 <option value="0">Paused</option>
               </select>
             </div>
+          </div>
+          <div className="admin-field">
+            <label htmlFor="set-mode">Storefront mode</label>
+            <select id="set-mode" name="storefront_mode" defaultValue={settings.storefront_mode}>
+              <option value="transactional">Transactional (accept orders)</option>
+              <option value="showcase">Showcase (menu only, no checkout)</option>
+            </select>
           </div>
           <p className="field-note">When the restaurant is closed or ordering is paused, customers cannot place new orders.</p>
         </section>

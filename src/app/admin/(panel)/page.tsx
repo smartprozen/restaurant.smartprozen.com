@@ -16,17 +16,19 @@ import {
   getRecentOrders,
   getTopItems,
 } from '@/lib/queries';
+import { getAdminScope } from '@/lib/tenant';
 
 export const dynamic = 'force-dynamic';
 
 export const metadata: Metadata = { title: 'Overview' };
 
-export default function AdminOverviewPage() {
-  const stats = getDashboardStats();
-  const recentOrders = getRecentOrders(6);
-  const activeOrders = getActiveOrders(5);
-  const topItems = getTopItems(7, 5);
-  const lowStock = getInventory()
+export default async function AdminOverviewPage() {
+  const scope = await getAdminScope();
+  const stats = getDashboardStats(scope.tenantId, scope.branchId);
+  const recentOrders = getRecentOrders(scope.tenantId, scope.branchId, 6);
+  const activeOrders = getActiveOrders(scope.tenantId, scope.branchId, 5);
+  const topItems = getTopItems(scope.tenantId, scope.branchId, 7, 5);
+  const lowStock = getInventory(scope.tenantId, scope.branchId)
     .filter((item) => item.stockQty <= item.reorderLevel)
     .slice(0, 5);
 

@@ -1,6 +1,7 @@
 import type { Metadata } from 'next';
 import { JetBrains_Mono, Manrope, Playfair_Display } from 'next/font/google';
 import { getSettings } from '@/lib/queries';
+import { getStoreScope } from '@/lib/tenant';
 import './globals.css';
 
 const display = Playfair_Display({
@@ -27,7 +28,8 @@ const mono = JetBrains_Mono({
 const siteUrl = process.env.NEXT_PUBLIC_SITE_URL || 'http://localhost:3000';
 
 export async function generateMetadata(): Promise<Metadata> {
-  const settings = getSettings();
+  const scope = await getStoreScope();
+  const settings = getSettings(scope?.tenantId ?? 1);
   return {
     metadataBase: new URL(siteUrl),
     title: `${settings.restaurant_name} — ${settings.tagline}`,

@@ -4,6 +4,7 @@ import { CheckCircle2, Pencil, Plus } from 'lucide-react';
 import { deleteCategory, deleteMenuItem, saveCategory, saveMenuItem, toggleItemAvailability } from '@/app/admin/actions';
 import { formatMoney } from '@/lib/format';
 import { getCategories, getMenuItems } from '@/lib/queries';
+import { getAdminScope } from '@/lib/tenant';
 
 export const dynamic = 'force-dynamic';
 
@@ -15,8 +16,9 @@ export default async function AdminMenuPage({
   searchParams: Promise<{ edit?: string; editCat?: string; saved?: string; deleted?: string; error?: string }>;
 }) {
   const { edit, editCat, saved, deleted, error } = await searchParams;
-  const items = getMenuItems();
-  const categories = getCategories();
+  const scope = await getAdminScope();
+  const items = getMenuItems(scope.tenantId);
+  const categories = getCategories(scope.tenantId);
   const editing = edit ? items.find((item) => item.id === Number(edit)) : undefined;
   const editingCat = editCat ? categories.find((category) => category.id === Number(editCat)) : undefined;
   const counts = new Map<number, number>();

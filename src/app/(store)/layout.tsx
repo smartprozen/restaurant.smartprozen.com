@@ -3,12 +3,15 @@ import { Clock, Facebook, Instagram, Mail, MapPin, Phone } from 'lucide-react';
 import { CartDrawer } from '@/components/CartDrawer';
 import { CartProvider } from '@/components/CartProvider';
 import { StoreHeader } from '@/components/StoreHeader';
+import { notFound } from 'next/navigation';
 import { getSettings } from '@/lib/queries';
+import { getStoreScope, isTenantUsable } from '@/lib/tenant';
 
 export const dynamic = 'force-dynamic';
-
-export default function StoreLayout({ children }: { children: React.ReactNode }) {
-  const settings = getSettings();
+export default async function StoreLayout({ children }: { children: React.ReactNode }) {
+  const scope = await getStoreScope();
+  if (!scope || !isTenantUsable(scope.tenant)) notFound();
+  const settings = getSettings(scope.tenantId);
   const deliveryFee = Number(settings.delivery_fee) || 0;
   const freeOver = Number(settings.free_delivery_over) || 0;
 

@@ -5,6 +5,7 @@ import { ArrowLeft, Check, ChefHat, ShieldCheck } from 'lucide-react';
 import { LoginForm } from '@/components/admin/LoginForm';
 import { getCurrentAdmin } from '@/lib/auth';
 import { getSettings } from '@/lib/queries';
+import { getStoreScope } from '@/lib/tenant';
 
 export const dynamic = 'force-dynamic';
 
@@ -16,7 +17,8 @@ export default async function LoginPage() {
   const admin = await getCurrentAdmin();
   if (admin) redirect('/admin');
 
-  const settings = getSettings();
+  const scope = await getStoreScope();
+  const settings = getSettings(scope?.tenantId ?? 1);
 
   return (
     <div className="login-page">

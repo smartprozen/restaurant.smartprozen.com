@@ -3,14 +3,17 @@ import { ArrowRight, Bike, Clock, Flame, Leaf, ShieldCheck, Star } from 'lucide-
 import { AddToCartButton } from '@/components/AddToCartButton';
 import { formatMoney } from '@/lib/format';
 import { getCategories, getFeaturedItems, getMenuItems, getSettings } from '@/lib/queries';
+import { getStoreScope } from '@/lib/tenant';
 
 export const dynamic = 'force-dynamic';
-
-export default function HomePage() {
-  const settings = getSettings();
-  const featured = getFeaturedItems(6);
-  const categories = getCategories(true);
-  const allItems = getMenuItems({ activeOnly: true });
+export default async function HomePage() {
+  const scope = await getStoreScope();
+  const tenantId = scope?.tenantId ?? 1;
+  const settings = getSettings(tenantId);
+  const showcase = settings.storefront_mode === 'showcase';
+  const featured = getFeaturedItems(tenantId, 6);
+  const categories = getCategories(tenantId, true);
+  const allItems = getMenuItems(tenantId, { activeOnly: true });
   const welcomeDish = featured[0];
   const deliveryFee = Number(settings.delivery_fee) || 0;
   const freeOver = Number(settings.free_delivery_over) || 0;
@@ -34,12 +37,13 @@ export default function HomePage() {
             </h1>
             <p>{settings.hero_subtitle}</p>
             <div className="hero__actions">
-              <Link href="/menu" className="btn btn--primary btn--lg">
-                Order online <ArrowRight size={18} />
+              <Link href={showcase ? '/menu' : '/checkout'} className="btn btn--primary btn--lg">
+                {showcase ? 'Explore menu' : 'Order online'} <ArrowRight size={18} />
               </Link>
-              <Link href="/menu" className="btn btn--ghost btn--lg">
-                Explore menu
+              <Link href={showcase ? '/reserve' : '/menu'} className="btn btn--ghost btn--lg">
+                {showcase ? 'Reserve a table' : 'Explore menu'}
               </Link>
+              {showcase ? <span className="dish-badge">Showcase mode</span> : null}
             </div>
             <div className="hero__stats">
               <div>
@@ -216,8 +220,8 @@ export default function HomePage() {
             <span className="eyebrow">Hungry?</span>
             <h3>Your next favourite meal is on the menu.</h3>
             <p>Order online for delivery, pickup or dine in. We will take care of the rest.</p>
-            <Link href="/menu" className="btn btn--primary btn--lg">
-              Start your order <ArrowRight size={18} />
+            <Link href={showcase ? '/menu' : '/checkout'} className="btn btn--primary btn--lg">
+              {showcase ? 'View the menu' : 'Start your order'} <ArrowRight size={18} />
             </Link>
           </div>
         </div>

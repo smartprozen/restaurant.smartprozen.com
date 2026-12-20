@@ -1,19 +1,21 @@
 import type { Metadata } from 'next';
 import { formatMoney, formatQty } from '@/lib/format';
 import { getPeriodTotals, getSalesByDay, getTopItems } from '@/lib/queries';
+import { getAdminScope } from '@/lib/tenant';
 
 export const dynamic = 'force-dynamic';
 
 export const metadata: Metadata = { title: 'Reports' };
 
-export default function AdminReportsPage() {
+export default async function AdminReportsPage() {
+  const scope = await getAdminScope();
   const periods = [
-    { label: 'Today', days: 1, totals: getPeriodTotals(1) },
-    { label: 'Last 7 days', days: 7, totals: getPeriodTotals(7) },
-    { label: 'Last 30 days', days: 30, totals: getPeriodTotals(30) },
+    { label: 'Today', days: 1, totals: getPeriodTotals(scope.tenantId, scope.branchId, 1) },
+    { label: 'Last 7 days', days: 7, totals: getPeriodTotals(scope.tenantId, scope.branchId, 7) },
+    { label: 'Last 30 days', days: 30, totals: getPeriodTotals(scope.tenantId, scope.branchId, 30) },
   ];
-  const sales = getSalesByDay(14);
-  const topItems = getTopItems(30, 8);
+  const sales = getSalesByDay(scope.tenantId, scope.branchId, 14);
+  const topItems = getTopItems(scope.tenantId, scope.branchId, 30, 8);
   const maxRevenue = Math.max(...sales.map((day) => day.revenue), 1);
   const total14 = sales.reduce((sum, day) => sum + day.revenue, 0);
   const orders14 = sales.reduce((sum, day) => sum + day.orders, 0);

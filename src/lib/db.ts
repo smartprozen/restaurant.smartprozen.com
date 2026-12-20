@@ -3,6 +3,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { DEFAULT_SETTINGS, SEED_CATEGORIES, SEED_INVENTORY, SEED_ITEMS, SEED_SUPPLIERS } from './seed';
 import { slugify } from './format';
+import { migrate, seedPlatform } from './schema';
 
 const DB_PATH = process.env.DATABASE_PATH || path.join(process.cwd(), 'data', 'restaurant.db');
 
@@ -151,18 +152,20 @@ function createDb(): Database.Database {
     CREATE INDEX IF NOT EXISTS idx_order_items_order ON order_items(order_id);
   `);
 
+  migrate(database);
   seed(database);
+  seedPlatform(database);
   return database;
 }
 
-function makeOrderNumber(database: Database.Database, date: Date): string {
+function makeOrderNumber(database: Database.Database, date: Date, tenantId = 1): string {
   const stamp = date.toISOString().slice(2, 10).replace(/-/g, '');
   const alphabet = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
   for (let attempt = 0; attempt < 20; attempt += 1) {
     let code = '';
     for (let i = 0; i < 4; i += 1) code += alphabet[Math.floor(Math.random() * alphabet.length)];
     const candidate = `SP-${stamp}-${code}`;
-    const exists = database.prepare('SELECT 1 FROM orders WHERE order_number = ?').get(candidate);
+    const exists = database.prepare('SELECT 1 FROM orders WHERE tenant_id = ? AND order_number = ?').get(tenantId, candidate);
     if (!exists) return candidate;
   }
   return `SP-${stamp}-${Date.now().toString().slice(-5)}`;

@@ -1,6 +1,7 @@
 import type { Metadata } from 'next';
 import { MenuBrowser } from '@/components/MenuBrowser';
 import { getCategories, getMenuItems } from '@/lib/queries';
+import { getStoreScope } from '@/lib/tenant';
 
 export const dynamic = 'force-dynamic';
 
@@ -14,8 +15,10 @@ export default async function MenuPage({
   searchParams: Promise<{ category?: string }>;
 }) {
   const { category } = await searchParams;
-  const items = getMenuItems({ activeOnly: true });
-  const categories = getCategories(true);
+  const scope = await getStoreScope();
+  const tenantId = scope?.tenantId ?? 1;
+  const items = getMenuItems(tenantId, { activeOnly: true });
+  const categories = getCategories(tenantId, true);
 
   return (
     <>

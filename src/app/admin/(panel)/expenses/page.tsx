@@ -3,6 +3,7 @@ import { CheckCircle2 } from 'lucide-react';
 import { deleteExpense, saveExpense } from '@/app/admin/actions';
 import { formatMoney, todayIso } from '@/lib/format';
 import { getExpenses } from '@/lib/queries';
+import { getAdminScope } from '@/lib/tenant';
 
 export const dynamic = 'force-dynamic';
 
@@ -16,7 +17,8 @@ export default async function AdminExpensesPage({
   searchParams: Promise<{ saved?: string; deleted?: string; error?: string }>;
 }) {
   const { saved, deleted, error } = await searchParams;
-  const expenses = getExpenses();
+  const scope = await getAdminScope();
+  const expenses = getExpenses(scope.tenantId, scope.branchId);
   const monthPrefix = todayIso().slice(0, 7);
   const monthTotal = expenses
     .filter((expense) => expense.expenseDate.startsWith(monthPrefix))
