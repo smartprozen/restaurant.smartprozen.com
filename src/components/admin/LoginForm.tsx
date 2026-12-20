@@ -28,6 +28,7 @@ function SignInButton() {
 export function LoginForm() {
   const [state, formAction] = useActionState(loginAction, initialState);
   const [showPassword, setShowPassword] = useState(false);
+  const [email, setEmail] = useState('');
 
   return (
     <form action={formAction} className="login-form">
@@ -46,6 +47,8 @@ export function LoginForm() {
           type="email"
           autoComplete="username"
           placeholder="you@example.com"
+          value={email}
+          onChange={(event) => setEmail(event.target.value)}
           required
           autoFocus
         />

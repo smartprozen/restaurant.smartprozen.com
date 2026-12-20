@@ -230,6 +230,14 @@ function daysAgoIso(days: number): string {
   return date.toISOString();
 }
 
+// Calendar date (YYYY-MM-DD) in the server's local timezone.
+function localIsoDate(date: Date): string {
+  const year = date.getFullYear();
+  const month = String(date.getMonth() + 1).padStart(2, '0');
+  const day = String(date.getDate()).padStart(2, '0');
+  return `${year}-${month}-${day}`;
+}
+
 export function getDashboardStats() {
   const { start, end } = getTodayRange();
   const today = db
@@ -295,19 +303,29 @@ export function getSalesByDay(days = 14) {
   const cutoff = daysAgoIso(days - 1);
   const rows = db
     .prepare(
-      `SELECT substr(created_at, 1, 10) AS day, COUNT(*) AS orders, COALESCE(SUM(total), 0) AS revenue
-       FROM orders WHERE created_at >= ? AND status != 'cancelled'
-       GROUP BY day ORDER BY day`
+      `SELECT created_at, total FROM orders
+       WHERE created_at >= ? AND status != 'cancelled'`
     )
-    .all(cutoff) as Array<{ day: string; orders: number; revenue: number }>;
-  const map = new Map(rows.map((row) => [row.day, { orders: Number(row.orders), revenue: Number(row.revenue) }]));
+    .all(cutoff) as Array<{ created_at: string; total: number }>;
+
+  // Group by local calendar day so the chart labels match the server's day boundaries.
+  const map = new Map<string, { orders: number; revenue: number }>();
+  for (const row of rows) {
+    const date = new Date(row.created_at);
+    if (Number.isNaN(date.getTime())) continue;
+    const key = localIsoDate(date);
+    const entry = map.get(key) ?? { orders: 0, revenue: 0 };
+    entry.orders += 1;
+    entry.revenue += Number(row.total) || 0;
+    map.set(key, entry);
+  }
 
   const out: Array<{ day: string; label: string; orders: number; revenue: number }> = [];
   for (let i = days - 1; i >= 0; i -= 1) {
     const date = new Date();
     date.setHours(0, 0, 0, 0);
     date.setDate(date.getDate() - i);
-    const key = date.toISOString().slice(0, 10);
+    const key = localIsoDate(date);
     const entry = map.get(key) ?? { orders: 0, revenue: 0 };
     out.push({
       day: key,
@@ -320,7 +338,11 @@ export function getSalesByDay(days = 14) {
 }
 
 export function getPeriodTotals(days: number) {
-  const cutoff = days <= 1 ? daysAgoIso(0) : daysAgoIso(days - 1);
+  const start = new Date();
+  start.setHours(0, 0, 0, 0);
+  start.setDate(start.getDate() - (days <= 1 ? 0 : days - 1));
+  const cutoff = start.toISOString();
+  const cutoffDate = localIsoDate(start);
   const sales = db
     .prepare(
       `SELECT COUNT(*) AS orders, COALESCE(SUM(total), 0) AS revenue
@@ -338,11 +360,11 @@ export function getPeriodTotals(days: number) {
 
   const expenses = db
     .prepare('SELECT COALESCE(SUM(amount), 0) AS amount FROM expenses WHERE expense_date >= ?')
-    .get(cutoff.slice(0, 10)) as { amount: number };
+    .get(cutoffDate) as { amount: number };
 
   const purchases = db
     .prepare('SELECT COALESCE(SUM(total), 0) AS amount FROM purchases WHERE purchase_date >= ?')
-    .get(cutoff.slice(0, 10)) as { amount: number };
+    .get(cutoffDate) as { amount: number };
 
   const revenue = Number(sales.revenue);
   const foodCost = Number(cost.cost);

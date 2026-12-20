@@ -12,6 +12,7 @@ type CheckoutSettings = {
   freeDeliveryOver: number;
   minOrder: number;
   onlineOrdering: boolean;
+  phone: string;
 };
 
 export function CheckoutClient({ settings }: { settings: CheckoutSettings }) {
@@ -181,7 +182,8 @@ export function CheckoutClient({ settings }: { settings: CheckoutSettings }) {
 
         {payment !== 'cash' ? (
           <p className="field-note">
-            Send the total to our {payment === 'bkash' ? 'bKash' : 'Nagad'} personal number shown on the next page, then submit the order.
+            Send {formatMoney(total)} by {payment === 'bkash' ? 'bKash' : 'Nagad'} to {settings.phone}, then enter the
+            transaction ID and submit the order.
           </p>
         ) : null}
 

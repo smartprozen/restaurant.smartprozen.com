@@ -163,7 +163,7 @@ export default async function AdminOrderDetailPage({
               <h2>Update status</h2>
             </div>
             <form action={updateOrderStatus.bind(null, order.id)} className="status-form">
-              <input type="hidden" name="redirectTo" value={`/admin/orders/${order.id}`} />
+              <input type="hidden" name="redirectTo" value={`/admin/orders/${order.id}?updated=1`} />
               <div className="admin-field">
                 <label htmlFor="order-status">Order status</label>
                 <select id="order-status" name="status" defaultValue={order.status}>

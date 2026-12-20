@@ -28,6 +28,7 @@ export default function CheckoutPage() {
               freeDeliveryOver: Number(settings.free_delivery_over) || 0,
               minOrder: Number(settings.min_order) || 0,
               onlineOrdering: settings.online_ordering !== '0' && settings.is_open !== '0',
+              phone: settings.phone,
             }}
           />
         </div>
