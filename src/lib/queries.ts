@@ -385,23 +385,32 @@ export function getPeriodTotals(days: number) {
 export function getCustomers() {
   const rows = db
     .prepare(
-      `SELECT customer_phone AS phone,
-              MAX(customer_name) AS name,
-              COUNT(*) AS orders,
-              COALESCE(SUM(CASE WHEN status != 'cancelled' THEN total ELSE 0 END), 0) AS spent,
-              MAX(created_at) AS last_order
+      `SELECT customer_phone AS phone, customer_name AS name, total, status, created_at AS createdAt
        FROM orders
-       GROUP BY customer_phone
-       ORDER BY last_order DESC`
+       ORDER BY datetime(created_at) DESC, id DESC`
     )
-    .all() as Array<{ phone: string; name: string; orders: number; spent: number; last_order: string }>;
-  return rows.map((row) => ({
-    name: row.name,
-    phone: row.phone,
-    orders: Number(row.orders),
-    spent: Number(row.spent),
-    lastOrder: row.last_order,
-  }));
+    .all() as Array<{ phone: string; name: string; total: number; status: string; createdAt: string }>;
+
+  // Group by the last 10 digits so "+880 1711 000009" and "01711000009" count as one customer.
+  const groups = new Map<string, { name: string; phone: string; orders: number; spent: number; lastOrder: string }>();
+  for (const row of rows) {
+    const digits = String(row.phone).replace(/\D/g, '');
+    const key = digits.length >= 10 ? digits.slice(-10) : String(row.phone).trim().toLowerCase();
+    const existing = groups.get(key);
+    if (!existing) {
+      groups.set(key, {
+        name: String(row.name),
+        phone: String(row.phone),
+        orders: 1,
+        spent: row.status === 'cancelled' ? 0 : Number(row.total),
+        lastOrder: String(row.createdAt),
+      });
+      continue;
+    }
+    existing.orders += 1;
+    if (row.status !== 'cancelled') existing.spent += Number(row.total);
+  }
+  return [...groups.values()];
 }
 
 /* ------------------------------------------------------------------ */
