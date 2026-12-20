@@ -2,10 +2,20 @@ import { NextResponse } from 'next/server';
 import { db } from '@/lib/db';
 import { grantOrderAccess, phonesMatch } from '@/lib/order-access';
 
+// Public site URL from the incoming request, so redirects stay on the correct domain.
+function requestOrigin(request: Request): string {
+  const url = new URL(request.url);
+  const forwardedHost = request.headers.get('x-forwarded-host');
+  const host = forwardedHost?.split(',')[0].trim() || request.headers.get('host') || url.host;
+  const forwardedProto = request.headers.get('x-forwarded-proto');
+  const proto = forwardedProto?.split(',')[0].trim() || url.protocol.replace(':', '');
+  return `${proto}://${host}`;
+}
+
 export async function POST(request: Request, { params }: { params: Promise<{ number: string }> }) {
   const { number } = await params;
   const orderNumber = decodeURIComponent(number).trim().toUpperCase();
-  const base = process.env.NEXT_PUBLIC_SITE_URL || new URL(request.url).origin;
+  const base = requestOrigin(request);
 
   const order = db
     .prepare('SELECT id, order_number, customer_phone FROM orders WHERE order_number = ?')
