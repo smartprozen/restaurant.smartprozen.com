@@ -2,6 +2,7 @@ import { NextResponse } from 'next/server';
 import { db, makeOrderNumber } from '@/lib/db';
 import { getMenuItemById, getSettings, isOnlineOrderingOn } from '@/lib/queries';
 import { normalizePhone } from '@/lib/format';
+import { grantOrderAccess } from '@/lib/order-access';
 
 type IncomingItem = { id?: unknown; qty?: unknown };
 
@@ -103,6 +104,7 @@ export async function POST(request: Request) {
   const stamp = created.toISOString();
   const orderNumber = makeOrderNumber(db, created);
 
+  let orderId = 0;
   try {
     const createOrder = db.transaction(() => {
       const result = db
@@ -146,11 +148,12 @@ export async function POST(request: Request) {
       }
       return orderId;
     });
-    createOrder();
+    orderId = createOrder();
   } catch (error) {
     console.error('Order create failed', error);
     return bad('We could not save your order. Please try again.', 500);
   }
 
+  await grantOrderAccess(orderId);
   return NextResponse.json({ ok: true, orderNumber, total });
 }

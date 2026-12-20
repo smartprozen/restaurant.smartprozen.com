@@ -1,7 +1,7 @@
 import type { Metadata } from 'next';
 import Link from 'next/link';
 import { notFound } from 'next/navigation';
-import { ArrowRight, Check, Clock, MapPin, Phone, Truck, XCircle } from 'lucide-react';
+import { AlertCircle, ArrowRight, Check, Clock, MapPin, Phone, Truck, XCircle } from 'lucide-react';
 import { AutoRefresh } from '@/components/AutoRefresh';
 import {
   formatDateTime,
@@ -10,6 +10,7 @@ import {
   paymentLabel,
   statusLabel,
 } from '@/lib/format';
+import { hasOrderAccess } from '@/lib/order-access';
 import { getOrderByNumber, getOrderItems, getSettings } from '@/lib/queries';
 import type { Order } from '@/lib/types';
 
@@ -39,13 +40,76 @@ function stepsFor(order: Order): Array<{ key: string; label: string }> {
   ];
 }
 
-export default async function OrderPage({ params }: { params: Promise<{ number: string }> }) {
+export default async function OrderPage({
+  params,
+  searchParams,
+}: {
+  params: Promise<{ number: string }>;
+  searchParams: Promise<{ verify?: string }>;
+}) {
   const { number } = await params;
+  const { verify } = await searchParams;
   const order = getOrderByNumber(decodeURIComponent(number));
   if (!order) notFound();
 
-  const items = getOrderItems(order.id);
   const settings = getSettings();
+  const authorized = await hasOrderAccess(order.id);
+
+  if (!authorized) {
+    return (
+      <>
+        <section className="page-hero page-hero--order">
+          <div className="container">
+            <span className="eyebrow">Order {order.orderNumber}</span>
+            <h1>Verify to view this order</h1>
+            <p>Enter the phone number used when this order was placed.</p>
+          </div>
+        </section>
+
+        <section className="section section--tight">
+          <div className="container">
+            <div className="track-card card">
+              {verify === 'failed' ? (
+                <div className="alert alert--error" role="alert">
+                  <AlertCircle size={18} /> That phone number does not match this order. Check the number and try
+                  again.
+                </div>
+              ) : null}
+              <form
+                action={`/api/orders/${encodeURIComponent(order.orderNumber)}/verify`}
+                method="post"
+                className="track-form"
+              >
+                <label className="field">
+                  <span>Phone number</span>
+                  <div className="track-input">
+                    <Phone size={17} />
+                    <input
+                      type="tel"
+                      name="phone"
+                      required
+                      autoComplete="tel"
+                      placeholder="+880 17xx xxxxxx"
+                      autoFocus
+                    />
+                  </div>
+                </label>
+                <button type="submit" className="btn btn--primary btn--lg">
+                  View order
+                </button>
+              </form>
+              <p className="track-help">
+                For your privacy, order details are shown only after the phone number matches. Need help? Call{' '}
+                <a href={`tel:${settings.phone.replace(/[^\d+]/g, '')}`}>{settings.phone}</a>.
+              </p>
+            </div>
+          </div>
+        </section>
+      </>
+    );
+  }
+
+  const items = getOrderItems(order.id);
   const steps = stepsFor(order);
   const currentIndex = steps.findIndex((step) => step.key === order.status);
   const cancelled = order.status === 'cancelled';
